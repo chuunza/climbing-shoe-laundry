@@ -279,32 +279,39 @@
     return { u, v, px, py };
   }
 
-  function insideShoeUV(u, v) {
-    function sampleShoeContact(u1, v1, u2, v2) {
-  const travel = Math.hypot(u2 - u1, (v2 - v1) * shoeRect.h / shoeRect.w);
-  const steps = Math.max(4, Math.ceil(travel / 0.01));
-  let lastHit = null;
+  
+function insideShoeUV(u, v) {
+  const sx = u * dirtCanvas.width;
+  const sy = v * dirtCanvas.height;
+
+  if (sx < 0 || sy < 0 ||
+      sx >= dirtCanvas.width ||
+      sy >= dirtCanvas.height) return false;
+
+  return maskCtx.getImageData(
+    Math.floor(sx), Math.floor(sy), 1, 1
+  ).data[3] > 8;
+}
+
+function sampleShoeContact(u1, v1, u2, v2) {
+  const travel = Math.hypot(
+    u2 - u1,
+    (v2 - v1) * shoeRect.h / shoeRect.w
+  );
+
+  const steps = Math.max(4, Math.ceil(travel / 0.015));
 
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const u = u1 + (u2 - u1) * t;
     const v = v1 + (v2 - v1) * t;
 
-    if (insideShoeUV(u, v)) {
-      lastHit = { u, v };
-    }
+    if (insideShoeUV(u, v)) return true;
   }
 
-  return lastHit;
+  return false;
 }
-    const sx = u * dirtCanvas.width;
-    const sy = v * dirtCanvas.height;
-    if (sx < 0 || sy < 0 || sx >= dirtCanvas.width || sy >= dirtCanvas.height) return false;
-    const alpha = maskCtx.getImageData(Math.floor(sx), Math.floor(sy), 1, 1).data[3];
-    return alpha > 8;
-  }
-
-  function scrubAt(u, v, dt, du, dv) {
+function scrubAt(u, v, dt, du, dv) {
     const dist = Math.hypot(du, dv);
     const tex = dirtCanvas.width;
     const tx = u * tex;
@@ -329,7 +336,7 @@
     cleanPct = Math.max(0, Math.min(100, (1 - dirtySum / cleanScoreMax) * 100));
     updateUI();
 
-    if (fastFor >= 0.30 && traveled > 0.35) {
+    if (fastFor >= 0.18 && traveled > 0.35) {
       failHole = { u, v };
       finish(false, 'speed');
     } else if (cleanPct >= 96) {
@@ -343,14 +350,14 @@
     const uv=canvasToUV(e.clientX,e.clientY); lastPoint={...uv,t:e.timeStamp};
     brushUV={u:uv.u,v:uv.v}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
   }
-  function pointerMove(e) {
-    function pointerMove(e) {
+  
+function pointerMove(e) {
   if (!active) return;
 
   if (!pointerDown) {
     if (e.pointerType === 'mouse') {
       const uv = canvasToUV(e.clientX, e.clientY);
-      brushUV = insideShoeUV(uv.u, uv.v) ? { u: uv.u, v: uv.v } : null;
+      brushUV = { u: uv.u, v: uv.v };
     }
     return;
   }
@@ -361,81 +368,73 @@
   const now = e.timeStamp;
   const dt = (now - lastPoint.t) / 1000;
 
-  if (dt < .008) return;
+  if (dt <= 0) return;
 
   const du = uv.u - lastPoint.u;
   const dv = uv.v - lastPoint.v;
 
+  const dist = Math.hypot(
+    du, dv * shoeRect.h / shoeRect.w
+  );
+
   brushUV = { u: uv.u, v: uv.v };
 
-  if (Math.hypot(du, dv) > .004) {
-    let target = Math.atan2(dv * shoeRect.h, du * shoeRect.w);
-    while (target - brushAngle > Math.PI / 2) target -= Math.PI;
-    while (target - brushAngle < -Math.PI / 2) target += Math.PI;
-    brushAngle += (target - brushAngle) * .18;
+  if (dist > 0.004) {
+    let target = Math.atan2(
+      dv * shoeRect.h, du * shoeRect.w
+    );
+
+    while (target - brushAngle > Math.PI / 2)
+      target -= Math.PI;
+
+    while (target - brushAngle < -Math.PI / 2)
+      target += Math.PI;
+
+    brushAngle += (target - brushAngle) * 0.18;
   }
 
-  const dist = Math.hypot(du, dv * shoeRect.h / shoeRect.w);
-
-  // 너무 긴 입력 공백만 리셋하고,
-  // 신발 밖으로 나갔다고 속도 측정을 끊지는 않음.
-  if (dt > .15) {
+  if (dt > 0.25) {
     samples = [];
     fastFor = 0;
     traveled = 0;
     speedNorm = 0;
-    lastPoint = { ...uv, t: now };
-    updateUI();
-    return;
   }
 
-  // 속도는 전체 드래그 경로 기준으로 계속 측정
+  // 신발 안팎에 관계없이 전체 이동 속도 측정
   traveled += dist;
   samples.push({ t: now, d: dist, dt });
 
-  while (samples.length && now - samples[0].t > 220) {
+  while (samples.length > 1 &&
+         now - samples[0].t > 120) {
     samples.shift();
   }
 
-  const elapsed = samples.reduce((a, b) => a + b.dt, 0);
-  speedNorm = elapsed >= .10 ? samples.reduce((a, b) => a + b.d, 0) / elapsed : 0;
-  fastFor = speedNorm > SPEED_LIMIT ? fastFor + dt : 0;
+  const elapsed = samples.reduce(
+    (sum, s) => sum + s.dt, 0
+  );
 
-  // 경로가 신발에 닿았는지 샘플링
-  const hit = sampleShoeContact(lastPoint.u, lastPoint.v, uv.u, uv.v);
+  speedNorm = elapsed >= 0.06
+    ? samples.reduce((sum, s) => sum + s.d, 0) / elapsed
+    : 0;
 
-  // 신발에 실제로 닿은 경우에만 세탁 / 파손 판정 적용
-  if (hit && dist > .001) {
-    scrubAt(hit.u, hit.v, dt, hit.u - lastPoint.u, hit.v - lastPoint.v);
-  } else {
-    updateUI();
+  fastFor = speedNorm > SPEED_LIMIT
+    ? fastFor + Math.min(dt, 0.06)
+    : 0;
+
+  const hit = sampleShoeContact(
+    lastPoint.u, lastPoint.v, uv.u, uv.v
+  );
+
+  if (hit && dist > 0.001) {
+    scrubAt(uv.u, uv.v, dt, du, dv);
   }
 
   lastPoint = { ...uv, t: now };
+
+  updateUI();
   e.preventDefault();
 }
-    if(!active)return;
-    if(!pointerDown){if(e.pointerType==='mouse'){const uv=canvasToUV(e.clientX,e.clientY);brushUV=insideShoeUV(uv.u,uv.v)?{u:uv.u,v:uv.v}:null;}return;}
-    if(pointerId!==e.pointerId || !lastPoint)return;
-    const uv=canvasToUV(e.clientX,e.clientY), now=e.timeStamp;
-    const dt=(now-lastPoint.t)/1000;
-    if(dt<.008)return;
-    const du=uv.u-lastPoint.u,dv=uv.v-lastPoint.v;
-    brushUV={u:uv.u,v:uv.v};
-    if(Math.hypot(du,dv)>.004){let target=Math.atan2(dv*shoeRect.h,du*shoeRect.w);while(target-brushAngle>Math.PI/2)target-=Math.PI;while(target-brushAngle< -Math.PI/2)target+=Math.PI;brushAngle+=(target-brushAngle)*.18;}
-    const dist=Math.hypot(du,dv*shoeRect.h/shoeRect.w);
-    if(dt>.15 || !insideShoeUV(uv.u,uv.v) || !insideShoeUV(lastPoint.u,lastPoint.v)){
-      samples=[]; fastFor=0; traveled=0; speedNorm=0; lastPoint={...uv,t:now}; return;
-    }
-    traveled+=dist; samples.push({t:now,d:dist,dt});
-    while(samples.length && now-samples[0].t>220)samples.shift();
-    const elapsed=samples.reduce((a,b)=>a+b.dt,0);
-    speedNorm=elapsed>=.10?samples.reduce((a,b)=>a+b.d,0)/elapsed:0;
-    fastFor=speedNorm>SPEED_LIMIT?fastFor+dt:0;
-    if(dist>.001)scrubAt(uv.u,uv.v,dt,du,dv);
-    lastPoint={...uv,t:now}; e.preventDefault();
-  }
-  function pointerEnd(e) {
+function pointerEnd(e) {
     if(e.pointerId!==pointerId)return;
     pointerDown=false; pointerId=null; lastPoint=null; samples=[]; fastFor=0; traveled=0; speedNorm=0; brushUV=null; updateUI();
   }
