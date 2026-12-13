@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>암벽화 세탁소</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700;900&display=swap');
+  *{box-sizing:border-box}
+  :root{
+    --bg1:#b9d4df;
+    --bg2:#dbe6d3;
+    --bg3:#78945d;
+    --ink:#243022;
+    --panel:#f4f0df;
+    --accent:#d65b47;
+    --good:#6c9c64;
+    --shoe-cream:#d8ceb7;
+    --shoe-cream-2:#c8bea6;
+    --shoe-black:#1b1c1b;
+    --shoe-rubber:#0e0f10;
+    --shoe-cyan:#13b7ba;
+    --shoe-orange:#d66e4d;
+  }
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(180deg,var(--bg1) 0%,var(--bg2) 54%,var(--bg3) 100%);font-family:'Noto Sans KR',sans-serif;color:var(--ink);user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+  #game{position:fixed;inset:0}
+  canvas{cursor:none;display:block;width:100%;height:100%;touch-action:none}
+  .hud{position:absolute;inset:0;pointer-events:none;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+  .logo{font-family:'Jua',sans-serif;font-size:clamp(28px,4vw,42px);letter-spacing:-1.5px;line-height:1;text-shadow:2px 2px 0 #fff}
+  .sub{font-size:11px;letter-spacing:1.5px;font-weight:900;margin-top:6px;color:#4b5848}
+  .meters{display:flex;gap:10px;flex-wrap:wrap}
+  .meter{background:#fff9;border:2px solid var(--ink);border-radius:12px;padding:9px 13px;min-width:118px;box-shadow:3px 3px 0 var(--ink)}
+  .meter small{display:block;font-size:10px;font-weight:900;letter-spacing:1px;color:#687466}
+  .meter strong{font-family:'Jua';font-size:23px;white-space:nowrap}
+  .bottom{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+  .instruction{background:#fff9;border:2px solid var(--ink);border-radius:12px;padding:12px 15px;max-width:430px;box-shadow:3px 3px 0 var(--ink);font-size:13px;line-height:1.55}
+  .instruction b{font-family:'Jua';font-size:17px}
+  .bars{width:min(340px,44vw);display:grid;gap:9px}
+  .barlabel{display:flex;justify-content:space-between;font-size:12px;font-weight:900;margin-bottom:4px}
+  .track{height:14px;border:2px solid var(--ink);border-radius:999px;background:#fff;overflow:hidden}
+  .fill{height:100%;width:0%;transition:width .08s linear;background:#e8e8dc}
+  #speedFill{background:var(--good)}
+  .danger #speedFill{background:var(--accent)}
+  .overlay{position:absolute;inset:0;background:#17201899;display:flex;align-items:center;justify-content:center;padding:20px;pointer-events:auto;z-index:5}
+  .panel{width:min(430px,95vw);background:var(--panel);border:3px solid var(--ink);border-radius:18px;padding:26px;text-align:center;box-shadow:8px 8px 0 var(--ink)}
+  .panel h1{font-family:'Jua';font-size:36px;margin:0 0 8px}
+  .panel p{font-size:14px;line-height:1.7;margin:10px 0 18px}
+  button{border:2px solid var(--ink);background:#d5e5b8;border-radius:10px;padding:12px 24px;font:900 15px 'Noto Sans KR';box-shadow:3px 3px 0 var(--ink);cursor:pointer;min-height:48px}
+  button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+  .hidden{display:none}
+  .hint{font-size:11px;color:#65705f;margin-top:12px}
+  @media (max-width:700px){
+    .hud{padding:max(10px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom))}
+    .top{gap:8px}
+    .logo{font-size:30px}
+    .sub{font-size:9px;margin-top:4px}
+    .meters{width:100%;gap:8px}
+    .meter{flex:1;min-width:0;padding:7px 10px}
+    .meter strong{font-size:20px}
+    .bottom{flex-direction:column;align-items:stretch;gap:9px}
+    .instruction{max-width:none;padding:9px 10px;font-size:11px}
+    .instruction b{font-size:15px}
+    .bars{width:100%;gap:6px}
+    .barlabel{font-size:11px;margin-bottom:2px}
+    .panel{padding:20px}
+    .panel h1{font-size:30px}
+  }
+  @media (max-height:500px) and (orientation:landscape){
+    .hud{padding:8px 12px}
+    .logo{font-size:24px}
+    .sub{display:none}
+    .meter{padding:4px 8px;min-width:90px}
+    .meter strong{font-size:17px}
+    .instruction{font-size:10px;max-width:50%;padding:6px 8px}
+    .instruction b{font-size:13px}
+    .bars{width:44%}
+    .panel{padding:14px}
+    .panel h1{font-size:26px}
+    .panel p{font-size:12px;margin:6px 0 10px}
+  }
+</style>
+</head>
+<body>
+<div id="game"><canvas id="play" aria-label="암벽화 세탁 게임"></canvas></div>
+<div class="hud" id="hud">
+  <div class="top">
+    <div>
+      <div class="logo">암벽화 세탁소</div>
+      <div class="sub">CLIMBING SHOE LAUNDRY SERVICE</div>
+    </div>
+    <div class="meters">
+      <div class="meter"><small>남은 시간</small><strong id="time">30.0초</strong></div>
+      <div class="meter"><small>세탁 등급</small><strong id="grade">때탐 100%</strong></div>
+    </div>
+  </div>
+  <div class="bottom">
+    <div class="instruction"><b>손가락 또는 마우스로 박박 문지르세요.</b><br>너무 빠르게 문지르면 특정 속도를 넘는 순간 암벽화에 구멍이 납니다.<br><span style="color:#66715e">팁: 한 곳만 긁지 말고 골고루 닦으세요.</span></div>
+    <div class="bars">
+      <div><div class="barlabel"><span>깨끗함</span><span id="cleanText">0%</span></div><div class="track"><div class="fill" id="cleanFill"></div></div></div>
+      <div><div class="barlabel"><span>문지르는 속도</span><span id="speedText">0%</span></div><div class="track"><div class="fill" id="speedFill"></div></div></div>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="start">
+  <div class="panel">
+    <h1>암벽화 세탁소</h1>
+    <p>오늘도 누군가의 소중한 암벽화가<br>당신의 손에 맡겨졌습니다.<br><b>때를 벗겨주세요.</b><br>단, 신발까지 벗겨내면 안 됩니다.</p>
+    <button id="startBtn">세탁 시작</button>
+    <div class="hint">모바일 · PC 모두 플레이 가능 / 제한 시간 30초</div>
+  </div>
+</div>
+<div class="overlay hidden" id="end">
+  <div class="panel">
+    <h1 id="endTitle">세탁 완료!</h1>
+    <p id="endMessage"></p>
+    <button id="againBtn">다시 세탁하기</button>
+    <div class="hint" id="scoreLine"></div>
+  </div>
+</div>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const canvas = $('play');
+  const ctx = canvas.getContext('2d', { alpha: true });
+  const hud = $('hud');
+  const startOverlay = $('start');
+  const endOverlay = $('end');
+  const DPR_CAP = 2;
+  const GAME_TIME = 30;
+  const SPEED_LIMIT = 6.0; // normalized velocity limit
+  const WARNING_RATIO = 0.8;
+  const SCRUB_RADIUS = 0.061;
+  const CLEANING_RATE = 5.4;
+  const foamDots = Array.from({length: 14}, (_, i) => ({a:i/14*Math.PI*2, r:0.35 + (i % 3)*0.16}));
+
+  let dpr = 1;
+  let view = { w: 1, h: 1 };
+  let stageRect = { x:0, y:0, w:1, h:1 };
+  let shoeRect = { x:0, y:0, w:1, h:1 };
+  let active = false;
+  let cleanPct = 0;
+  let speedNorm = 0;
+  let remaining = GAME_TIME;
+  let lastFrame = 0;
+  let lastPoint = null;
+  let pointerDown = false;
+  let pointerId=null, samples=[], fastFor=0, traveled=0;
+  let pointerCanvas = null;
+  let brushUV = null;
+  let failHole = null;
+  let failReason = '';
+  let shoeCells = [];
+  let cleanScoreMax = 0;
+  let dirtCanvas = document.createElement('canvas');
+  let dirtCtx = dirtCanvas.getContext('2d', { willReadFrequently: true });
+  let maskCanvas = document.createElement('canvas');
+  let maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+  let dirtDirty = true;
+  const dirtBase=document.createElement('canvas'), dirtBaseCtx=dirtBase.getContext('2d');
+  const wearMask=document.createElement('canvas'), wearCtx=wearMask.getContext('2d');
+  let brushAngle=-0.3;
+  function redrawDirt(){
+    const n=dirtCanvas.width;
+    wearCtx.clearRect(0,0,n,n);
+    for(const c of shoeCells){wearCtx.fillStyle=`rgba(0,0,0,${c.dirt})`;wearCtx.fillRect(c.x-4.5,c.y-4.5,9,9);}
+    dirtCtx.clearRect(0,0,n,n);dirtCtx.drawImage(dirtBase,0,0);
+    dirtCtx.globalCompositeOperation='destination-in';dirtCtx.drawImage(wearMask,0,0);dirtCtx.globalCompositeOperation='source-over';
+  }
+  const shoeBase = { x:0.15, y:0.18, w:0.72, h:0.45 };
+
+  function setCanvasSize() {
+    dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
+    view.w = window.innerWidth;
+    view.h = window.innerHeight;
+    canvas.width = Math.round(view.w * dpr);
+    canvas.height = Math.round(view.h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const topRect = document.querySelector('.top').getBoundingClientRect();
+    const bottomRect = document.querySelector('.bottom').getBoundingClientRect();
+    const topGap = Math.ceil(topRect.bottom + 8);
+    const bottomGap = Math.ceil(view.h - bottomRect.top + 8);
+    stageRect = {
+      x: 0,
+      y: topGap,
+      w: view.w,
+      h: Math.max(120, view.h - topGap - bottomGap)
+    };
+
+    const maxW = Math.min(stageRect.w * 0.84, 950);
+    const maxH = Math.min(stageRect.h * 0.92, 540);
+    const scale = Math.min(maxW / 1.05, maxH / 0.85);
+    shoeRect.w = scale;
+    shoeRect.h = scale * 0.85;
+    shoeRect.x = (view.w - shoeRect.w) / 2;
+    shoeRect.y = stageRect.y + (stageRect.h - shoeRect.h) / 2;
+
+    if(maskCanvas.width===720 && shoeCells.length){lastPoint=null; samples=[]; fastFor=0; traveled=0; pointerDown=false; pointerId=null; return;}
+    const texSize = 720;
+    dirtCanvas.width = dirtCanvas.height = texSize;
+    maskCanvas.width = maskCanvas.height = texSize;
+    buildShoeMask();
+    resetDirt();
+  }
+
+  function buildShoeMask() {
+    const s = maskCanvas.width;
+    maskCtx.clearRect(0,0,s,s);
+    drawShoe(maskCtx, { x:0, y:0, w:s, h:s }, { maskOnly: true, dirtAlpha: 0, highlight: false });
+
+    const data = maskCtx.getImageData(0,0,s,s).data;
+    shoeCells = [];
+    cleanScoreMax = 0;
+    for (let y=6; y<s; y+=9) {
+      for (let x=6; x<s; x+=9) {
+        const idx = (y*s + x) * 4 + 3;
+        if (data[idx] > 12) {
+          const relX = x/s;
+          const relY = y/s;
+          // Slightly different weights so center panels count more.
+          const w = 0.65 + Math.max(0, 0.55 - Math.abs(relX-0.48)) * 0.7 + Math.max(0, 0.45 - Math.abs(relY-0.45)) * 0.4;
+          shoeCells.push({ x, y, w, dirt: 1 });
+          cleanScoreMax += w;
+        }
+      }
+    }
+  }
+
+  function resetDirt() {
+    const s = dirtCanvas.width;
+    dirtCtx.clearRect(0,0,s,s);
+    for (const c of shoeCells) c.dirt = 1;
+    dirtCtx.fillStyle = 'rgba(105,87,65,0.30)';
+    dirtCtx.fillRect(0,0,s,s);
+    dirtCtx.fillStyle = 'rgba(90,70,48,0.32)';
+    for (let i=0; i<660; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      const r = 8 + Math.random() * 18;
+      dirtCtx.beginPath();
+      dirtCtx.arc(x,y,r,0,Math.PI*2);
+      dirtCtx.fill();
+    }
+    dirtCtx.globalCompositeOperation = 'destination-in';
+    dirtCtx.drawImage(maskCanvas, 0, 0);
+    dirtCtx.globalCompositeOperation = 'source-over';
+    dirtBase.width=dirtBase.height=wearMask.width=wearMask.height=s;
+    dirtBaseCtx.drawImage(dirtCanvas,0,0);
+    cleanPct = 0;
+    speedNorm = 0;
+    remaining = GAME_TIME;
+    lastPoint = null;
+    brushUV = null;
+    failHole = null;
+    failReason = '';
+    dirtDirty = true;
+    updateUI();
+  }
+
+  function updateUI() {
+    $('time').textContent = remaining.toFixed(1) + '초';
+    $('grade').textContent = '때탐 ' + Math.round(100 - cleanPct) + '%';
+    $('cleanText').textContent = Math.round(cleanPct) + '%';
+    $('cleanFill').style.width = cleanPct + '%';
+    const speedPct = Math.max(0, Math.min(100, Math.round(speedNorm / SPEED_LIMIT * 100)));
+    $('speedText').textContent = speedPct + '%';
+    $('speedFill').style.width = speedPct + '%';
+    document.body.classList.toggle('danger', speedNorm >= SPEED_LIMIT * WARNING_RATIO);
+  }
+
+  function canvasToUV(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const u = (px - shoeRect.x) / shoeRect.w;
+    const v = (py - shoeRect.y) / shoeRect.h;
+    return { u, v, px, py };
+  }
+
+  function insideShoeUV(u, v) {
+    const sx = u * dirtCanvas.width;
+    const sy = v * dirtCanvas.height;
+    if (sx < 0 || sy < 0 || sx >= dirtCanvas.width || sy >= dirtCanvas.height) return false;
+    const alpha = maskCtx.getImageData(Math.floor(sx), Math.floor(sy), 1, 1).data[3];
+    return alpha > 8;
+  }
+
+  function scrubAt(u, v, dt, du, dv) {
+    const dist = Math.hypot(du, dv);
+    const tex = dirtCanvas.width;
+    const tx = u * tex;
+    const ty = v * tex;
+    const rr = SCRUB_RADIUS * tex;
+    const distance = Math.hypot(du,dv*shoeRect.h/shoeRect.w);
+    // Integrate cleaning by travelled distance, independent of input event frequency.
+    const steps = Math.max(1, Math.ceil(distance / 0.012));
+    const stepDist = distance / steps;
+    let dirtySum = 0;
+    for (const c of shoeCells) {
+      if(c.dirt>0) for(let i=1;i<=steps;i++) {
+        const px=(u-du+du*i/steps)*tex, py=(v-dv+dv*i/steps)*tex;
+        const d=Math.hypot(c.x-px,c.y-py);
+        if(d<rr)c.dirt=Math.max(0,c.dirt-(1-d/rr)*stepDist*CLEANING_RATE);
+      }
+      dirtySum += c.dirt*c.w;
+    }
+    brushUV = {u,v};
+    dirtDirty = true;
+    redrawDirt();
+    cleanPct = Math.max(0, Math.min(100, (1 - dirtySum / cleanScoreMax) * 100));
+    updateUI();
+
+    if (fastFor >= 0.30 && traveled > 0.35) {
+      failHole = { u, v };
+      finish(false, 'speed');
+    } else if (cleanPct >= 96) {
+      finish(true, 'clean');
+    }
+  }
+
+  function pointerStart(e) {
+    if(!active || pointerId!==null || (e.pointerType==='mouse' && e.button!==0)) return;
+    pointerId=e.pointerId; pointerDown=true; speedNorm=0; fastFor=0; traveled=0; samples=[];
+    const uv=canvasToUV(e.clientX,e.clientY); lastPoint={...uv,t:e.timeStamp};
+    brushUV={u:uv.u,v:uv.v}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
+  }
+  function pointerMove(e) {
+    if(!active)return;
+    if(!pointerDown){if(e.pointerType==='mouse'){const uv=canvasToUV(e.clientX,e.clientY);brushUV=insideShoeUV(uv.u,uv.v)?{u:uv.u,v:uv.v}:null;}return;}
+    if(pointerId!==e.pointerId || !lastPoint)return;
+    const uv=canvasToUV(e.clientX,e.clientY), now=e.timeStamp;
+    const dt=(now-lastPoint.t)/1000;
+    if(dt<.008)return;
+    const du=uv.u-lastPoint.u,dv=uv.v-lastPoint.v;
+    brushUV={u:uv.u,v:uv.v};
+    if(Math.hypot(du,dv)>.004){let target=Math.atan2(dv*shoeRect.h,du*shoeRect.w);while(target-brushAngle>Math.PI/2)target-=Math.PI;while(target-brushAngle< -Math.PI/2)target+=Math.PI;brushAngle+=(target-brushAngle)*.18;}
+    const dist=Math.hypot(du,dv*shoeRect.h/shoeRect.w);
+    if(dt>.15 || !insideShoeUV(uv.u,uv.v) || !insideShoeUV(lastPoint.u,lastPoint.v)){
+      samples=[]; fastFor=0; traveled=0; speedNorm=0; lastPoint={...uv,t:now}; return;
+    }
+    traveled+=dist; samples.push({t:now,d:dist,dt});
+    while(samples.length && now-samples[0].t>220)samples.shift();
+    const elapsed=samples.reduce((a,b)=>a+b.dt,0);
+    speedNorm=elapsed>=.10?samples.reduce((a,b)=>a+b.d,0)/elapsed:0;
+    fastFor=speedNorm>SPEED_LIMIT?fastFor+dt:0;
+    if(dist>.001)scrubAt(uv.u,uv.v,dt,du,dv);
+    lastPoint={...uv,t:now}; e.preventDefault();
+  }
+  function pointerEnd(e) {
+    if(e.pointerId!==pointerId)return;
+    pointerDown=false; pointerId=null; lastPoint=null; samples=[]; fastFor=0; traveled=0; speedNorm=0; brushUV=null; updateUI();
+  }
+
+  function extractPoint(e) {
+    if (e.touches && e.touches.length) return e.touches[0];
+    if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0];
+    return e;
+  }
+
+  function finish(success, reason) {
+    if (!active) return;
+    active = false; pointerDown=false; pointerId=null; brushUV=null;
+    $('endTitle').textContent = success ? '세탁 완료!' : reason==='speed'?'암벽화에 구멍이 났습니다!':'시간 초과!';
+    if (success) {
+      $('endMessage').innerHTML = '와, 이 정도면 새 신발이네요.<br>고객님이 아주 만족하실지는 모르겠습니다.';
+    } else if (reason === 'speed') {
+      $('endMessage').innerHTML = '축하합니다. 암벽화에 통기구를 뚫었습니다.<br>이제 발가락이 보이겠네요.<br><b>세탁비 대신 신발값을 물어주세요.</b>';
+    } else {
+      $('endMessage').innerHTML = '고객님이 맡긴 때를 정성껏 보존했습니다.<br>세탁은 다음에 하실 건가요?';
+    }
+    $('scoreLine').textContent = '깨끗함 ' + Math.round(cleanPct) + '% · 속도 ' + Math.min(999, Math.round(speedNorm / SPEED_LIMIT * 100)) + '%';
+    endOverlay.classList.remove('hidden');
+  }
+
+  function startGame() {
+    resetDirt();
+    startOverlay.classList.add('hidden');
+    endOverlay.classList.add('hidden');
+    active = true;
+    lastFrame = performance.now();
+  }
+
+  function restartGame() {
+    resetDirt();
+    endOverlay.classList.add('hidden');
+    startOverlay.classList.remove('hidden');
+    active = false;
+  }
+
+  function drawBackground() {
+    const g=ctx.createLinearGradient(0,0,0,view.h);g.addColorStop(0,'#a9cddd');g.addColorStop(.46,'#d9e8d2');g.addColorStop(1,'#86a66d');ctx.fillStyle=g;ctx.fillRect(0,0,view.w,view.h);
+    const horizon=stageRect.y+stageRect.h*.12;ctx.fillStyle='#91b576';ctx.fillRect(0,horizon,view.w,view.h-horizon);
+    // Subtle perspective ground tiles.
+    ctx.strokeStyle='#789b6335';ctx.lineWidth=1;for(let i=-7;i<=7;i++){ctx.beginPath();ctx.moveTo(view.w*.5+i*20,horizon);ctx.lineTo(view.w*.5+i*view.w*.22,view.h);ctx.stroke();}
+    for(let i=1;i<9;i++){const y=horizon+(view.h-horizon)*(i/8)**2;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(view.w,y);ctx.stroke();}
+    const w=Math.min(view.w*.91,1000),cx=view.w*.5,y=shoeRect.y+shoeRect.h*.77,depth=Math.min(stageRect.h*.25,w*.19),th=Math.max(7,w*.035);
+    function poly(p,c){ctx.beginPath();p.forEach((v,i)=>i?ctx.lineTo(...v):ctx.moveTo(...v));ctx.closePath();ctx.fillStyle=c;ctx.fill();}
+    const A=[cx-w*.39,y-depth],B=[cx+w*.39,y-depth],C=[cx+w*.5,y+depth*.45],D=[cx-w*.5,y+depth*.45];
+    for(const P of [D,C]){const dx=P===D?12:-12;poly([[P[0]+dx,P[1]],[P[0]+dx+12,P[1]],[P[0]+dx+9,P[1]+depth*.85],[P[0]+dx-2,P[1]+depth*.85]],'#6c5139');}
+    poly([A,B,C,D],'#c0a17b');poly([D,C,[C[0],C[1]+th],[D[0],D[1]+th]],'#846548');poly([B,C,[C[0],C[1]+th],[B[0],B[1]+th]],'#987653');
+    ctx.strokeStyle='#9d805d50';for(let i=1;i<6;i++){const t=i/6;ctx.beginPath();ctx.moveTo(A[0]+(D[0]-A[0])*t,A[1]+(D[1]-A[1])*t);ctx.lineTo(B[0]+(C[0]-B[0])*t,B[1]+(C[1]-B[1])*t);ctx.stroke();}
+  }
+
+  // Real three-dimensional cross sections, projected by a fixed perspective camera.
+  // The software renderer keeps the game self-contained and avoids WebGL requirements.
+  const meshFaces=[];
+  function addFace(a,b,c,color){meshFaces.push({v:[a,b,c],color});}
+  function quad(a,b,c,d,color){addFace(a,b,c,color);addFace(a,c,d,color);}
+  const sections=[ // x, bottom height, upper height, half width
+    [-1.55,.70,1.16,.22],[-1.43,.58,1.48,.38],[-1.20,.52,1.75,.49],
+    [-.90,.50,1.54,.49],[-.55,.43,1.31,.47],[-.18,.30,1.32,.48],
+    [.20,.17,1.43,.52],[.54,-.02,1.25,.55],[.88,-.23,.87,.59],
+    [1.15,-.48,.58,.60],[1.35,-.70,.32,.55],[1.49,-.81,.04,.43],[1.55,-.75,-.21,.26]
+  ];
+  const sides=12;
+  const rings=sections.map(([x,b,t,w])=>Array.from({length:sides},(_,j)=>{
+    const a=j/sides*Math.PI*2;return [x,(b+t)/2+(t-b)/2*Math.cos(a),w*Math.sin(a)];
+  }));
+  for(let i=0;i<rings.length-1;i++)for(let j=0;j<sides;j++){
+    const k=(j+1)%sides;
+    // Open collar between heel and instep; interior has its own recessed mesh.
+    if(i>=2&&i<=5&&(j===0||j===11))continue;
+    let color;
+    if(i<2||i>=9||j>=4&&j<=7)color='#333a3c';
+    else if((i<=5&&j>=2&&j<=9)||(i<=3))color='#518591';
+    else color='#e8e4ce';
+    if(i===8&&(j>=2&&j<=9))color='#353a3b';
+    quad(rings[i][j],rings[i+1][j],rings[i+1][k],rings[i][k],color);
+  }
+  for(let j=0;j<sides;j++){
+    const k=(j+1)%sides;addFace(rings[0][j],rings[0][k],[-1.55,.895,0],'#333a3c');
+    addFace(rings[12][k],rings[12][j],[1.55,-.48,0],'#303536');
+  }
+  // Collar rim and recessed lining.
+  for(let i=2;i<=5;i++)for(const j of [1,11]){
+    const a=rings[i][j],b=rings[i+1][j],c=[b[0],b[1]-.29,b[2]*.70],d=[a[0],a[1]-.29,a[2]*.70];
+    quad(a,b,c,d,'#30393a');
+    quad(d,c,[c[0],c[1]-.23,0],[d[0],d[1]-.23,0],'#222829');
+  }
+  for(const i of [2,6]){const a=rings[i][1],b=rings[i][11];quad(a,b,[b[0],b[1]-.35,b[2]*.5],[a[0],a[1]-.35,a[2]*.5],'#30393a');}
+  // Red fabric pull loop, modelled as a bent ribbon with thickness.
+  const loopPts=[[-1.28,1.51],[-1.41,1.91],[-1.39,2.16],[-1.23,2.25],[-1.07,2.16],[-1.04,1.90],[-1.12,1.63]];
+  for(let i=0;i<loopPts.length-1;i++){
+    const [x,y]=loopPts[i],[X,Y]=loopPts[i+1],dx=X-x,dy=Y-y,len=Math.hypot(dx,dy),nx=-dy/len*.045,ny=dx/len*.045;
+    const a=[x+nx,y+ny,-.13],b=[X+nx,Y+ny,-.13],c=[X+nx,Y+ny,.13],d=[x+nx,y+ny,.13];
+    quad(a,b,c,d,'#d84c5c');quad([x-nx,y-ny,-.13],[x-nx,y-ny,.13],[X-nx,Y-ny,.13],[X-nx,Y-ny,-.13],'#a83949');
+    quad(a,[x-nx,y-ny,-.13],[X-nx,Y-ny,-.13],b,'#ee6571');quad(d,c,[X-nx,Y-ny,.13],[x-nx,y-ny,.13],'#bd3c4e');
+  }
+  const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const n=Math.hypot(...a)||1;return a.map(v=>v/n);};
+  const cam=unit([.25,.57,1]),right=unit(cross([0,1,0],cam)),up=cross(cam,right),light=unit([-.65,.95,.8]);
+  function project(v){const p=sub(v,[0,.60,0]),depth=dot(p,cam),f=7/(7-depth);return [dot(p,right)*f,-dot(p,up)*f,depth];}
+  const projected=meshFaces.map(face=>{
+    const p=face.v.map(project),normal=unit(cross(sub(face.v[1],face.v[0]),sub(face.v[2],face.v[0])));
+    // Orient normals toward the visible side for double-sided fabric surfaces.
+    const n=dot(normal,cam)<0?normal.map(v=>-v):normal;
+    const shade=.65+.35*Math.max(0,dot(n,light));
+    const rgb=face.color.slice(1).match(/../g).map(v=>Math.round(parseInt(v,16)*shade));
+    return {p,depth:p.reduce((s,v)=>s+v[2],0)/3,color:`rgb(${rgb.join(',')})`};
+  }).sort((a,b)=>a.depth-b.depth);
+  const coords=projected.flatMap(f=>f.p), minX=Math.min(...coords.map(p=>p[0])),maxX=Math.max(...coords.map(p=>p[0])),minY=Math.min(...coords.map(p=>p[1])),maxY=Math.max(...coords.map(p=>p[1]));
+  function drawShoe(context,rect,opts={}){
+    const {x,y,w,h}=rect;
+    for(const f of projected){context.beginPath();f.p.forEach((p,i)=>{const X=x+w*(.035+.93*(p[0]-minX)/(maxX-minX)),Y=y+h*(.035+.91*(p[1]-minY)/(maxY-minY));if(i)context.lineTo(X,Y);else context.moveTo(X,Y);});context.closePath();context.fillStyle=opts.maskOnly?'#000':f.color;context.fill();context.strokeStyle=context.fillStyle;context.lineWidth=.65;context.stroke();}
+  }
+
+  function drawSuds(){
+    if(!brushUV)return;
+    const bx=shoeRect.x+brushUV.u*shoeRect.w,by=shoeRect.y+brushUV.v*shoeRect.h;
+    const size=Math.max(18,shoeRect.w*.085);
+    ctx.save();ctx.translate(bx,by);
+    // The bristle contact point stays beneath the pointer; the handle projects above it.
+    if(pointerDown){for(let i=0;i<7;i++){const a=i*2.4;ctx.beginPath();ctx.arc(Math.cos(a)*size*.69,Math.sin(a)*size*.42,Math.max(2,size*.09),0,Math.PI*2);ctx.fillStyle='#f6f7eacc';ctx.fill();ctx.strokeStyle='#a1c4c8';ctx.lineWidth=.8;ctx.stroke();}}
+    ctx.rotate(brushAngle);ctx.scale(size,size);
+    function face(points,color){ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.closePath();ctx.fillStyle=color;ctx.fill();}
+    ctx.beginPath();ctx.ellipse(0,.10,.85,.31,0,0,Math.PI*2);ctx.fillStyle='#202a2440';ctx.fill();
+    // Tapered low-poly bristle bundles, rear row first.
+    for(let row=0;row<3;row++)for(let j=0;j<8;j++){
+      const x=-.70+j*.185+row*.035,y=-.23+row*.12;
+      face([[x,y-.21],[x+.13,y-.21],[x+.105,y+.13],[x+.02,y+.17]],row===2?'#d9c89a':'#a99b70');
+      face([[x+.13,y-.21],[x+.17,y-.18],[x+.13,y+.13],[x+.105,y+.13]],'#918361');
+    }
+    const A=[-.91,-.49], B=[.65,-.49], C=[.91,-.22], D=[-.66,-.22];
+    face([D,C,[.91,-.06],[-.66,-.06]],'#91633e');
+    face([B,C,[.91,-.06],[.65,-.33]],'#70482e');
+    face([A,B,C,D],'#c69b63');
+    face([A,[-.64,-.63],[.45,-.63],B],'#e0b47b');
+    // Raised ergonomic wooden grip, faceted sides.
+    face([[-.51,-.48],[-.38,-.85],[.36,-.85],[.57,-.48]],'#a46f43');
+    face([[-.38,-.85],[-.20,-.99],[.25,-.99],[.36,-.85]],'#edc48a');
+    face([[.36,-.85],[.25,-.99],[.46,-.80],[.57,-.48]],'#805133');
+    ctx.restore();
+  }
+
+  function roundRect(context, x, y, w, h, r) {
+    context.beginPath();
+    context.moveTo(x+r, y);
+    context.arcTo(x+w, y, x+w, y+h, r);
+    context.arcTo(x+w, y+h, x, y+h, r);
+    context.arcTo(x, y+h, x, y, r);
+    context.arcTo(x, y, x+w, y, r);
+    context.closePath();
+  }
+
+  function render() {
+    drawBackground();
+
+    ctx.save();
+    ctx.shadowColor = '#202a1f33';
+    ctx.shadowBlur = 22;
+    ctx.shadowOffsetY = 14;
+    ctx.beginPath();
+    ctx.ellipse(shoeRect.x + shoeRect.w*0.49, shoeRect.y + shoeRect.h*0.86, shoeRect.w*0.36, shoeRect.h*0.1, 0, 0, Math.PI*2);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.fill();
+    ctx.restore();
+
+    drawShoe(ctx, shoeRect, { maskOnly: false, showHole: false });
+    ctx.drawImage(dirtCanvas, shoeRect.x, shoeRect.y, shoeRect.w, shoeRect.h);
+    if (brushUV && active) drawSuds();
+  }
+
+  function loop(ts) {
+    if (!lastFrame) lastFrame = ts;
+    const dt = Math.max(0, (ts - lastFrame) / 1000);
+    lastFrame = ts;
+
+    if (active) {
+      remaining = Math.max(0, remaining - dt);
+      if (!pointerDown || (lastPoint && performance.now()-lastPoint.t>160)) {
+        speedNorm *= Math.max(0, 1 - dt * 8); fastFor=0;
+      }
+      updateUI();
+      if (remaining <= 0) {
+        finish(cleanPct >= 90, 'time');
+      }
+    }
+
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Events
+  $('startBtn').addEventListener('click', startGame);
+  $('againBtn').addEventListener('click', restartGame);
+  window.addEventListener('resize', setCanvasSize);
+  canvas.addEventListener('pointerdown', pointerStart, { passive:false });
+  canvas.addEventListener('pointermove', pointerMove, { passive:false });
+  canvas.addEventListener('pointerup', pointerEnd, { passive:false });
+  canvas.addEventListener('pointercancel', pointerEnd, { passive:false });
+  canvas.addEventListener('lostpointercapture', pointerEnd);
+  canvas.addEventListener('pointerleave', e => { if (!pointerDown) brushUV = null; }, { passive:true });
+
+  setCanvasSize();
+  updateUI();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
