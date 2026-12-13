@@ -80,8 +80,10 @@
     .panel p{font-size:12px;margin:6px 0 10px}
   }
   .rotateControls{display:flex;gap:7px;align-items:center;justify-content:center;pointer-events:auto;margin:0 auto 8px;width:max-content;max-width:100%}
-  .rotateControls button{padding:6px 12px;min-height:44px;font-size:13px;touch-action:none}
-  .rotateControls span{font-size:12px;font-weight:900;min-width:42px;text-align:center}
+  .rotateControls button{padding:6px 9px;min-height:44px;font-size:13px;touch-action:none}
+  .rotateControls span{font-size:12px;font-weight:900;min-width:30px;text-align:center}
+  .rotateControls{flex-wrap:wrap;touch-action:none}
+  #rotateMode[aria-pressed="true"]{background:#78b7b2;color:#102d30}
   .bottomWrap{display:flex;flex-direction:column}
 </style>
 </head>
@@ -99,8 +101,8 @@
     </div>
   </div>
   <div class="bottomWrap"><div class="rotateControls" aria-label="암벽화 회전">
-<button id="turnLeft" aria-label="왼쪽 회전">↶ 왼쪽</button><span id="angle">0°</span><button id="turnRight" aria-label="오른쪽 회전">오른쪽 ↷</button><button id="flip" aria-label="밑창 보기">뒤집기</button></div><div class="bottom">
-    <div class="instruction"><b>손가락 또는 마우스로 박박 문지르세요.</b><br>너무 빠르게 문지르면 특정 속도를 넘는 순간 암벽화에 구멍이 납니다.<br><span style="color:#66715e">팁: Q/E 또는 회전 버튼으로 반대쪽도 닦으세요.</span></div>
+<button id="turnLeft" aria-label="왼쪽 회전">↶ 왼쪽</button><span id="angle">0°</span><button id="turnRight" aria-label="오른쪽 회전">오른쪽 ↷</button><button id="flip" aria-label="밑창 보기">뒤집기</button><button id="rotateMode" aria-pressed="false">회전 모드</button></div><div class="bottom">
+    <div class="instruction"><b>손가락 또는 마우스로 박박 문지르세요.</b><br>너무 빠르게 문지르면 특정 속도를 넘는 순간 암벽화에 구멍이 납니다.<br><span style="color:#66715e">팁: 좌우 버튼을 터치하거나 회전 모드에서 신발을 드래그하세요.</span></div>
     <div class="bars">
       <div><div class="barlabel"><span>깨끗함</span><span id="cleanText">0%</span></div><div class="track"><div class="fill" id="cleanFill"></div></div></div>
       <div><div class="barlabel"><span>문지르는 속도</span><span id="speedText">0%</span></div><div class="track"><div class="fill" id="speedFill"></div></div></div>
@@ -159,7 +161,8 @@
   let failHole = null;
   let failReason = '';
   let brushAngle=-0.3;
-  let yaw=0, flipped=false, turnDir=0, rotationDirty=true;
+  let yaw=0, pitch=0, flipped=false, turnDir=0, rotationDirty=true;
+  let rotationMode=false, rotationPointer=null, rotationLast=null;
   let surface=[], projected=[], visible=[], totalArea=0;
   function redrawDirt(){ /* Dirt is stored directly on each mesh patch. */ }
   function setCanvasSize() {
@@ -197,7 +200,7 @@
   }
   function resetDirt(){
     for(const c of surface)c.dirt=1;
-    yaw=0; flipped=false; turnDir=0; rotationDirty=true;
+    yaw=0; pitch=0; flipped=false; turnDir=0; rotationDirty=true; setRotationMode(false);
     clearStroke(); cleanPct=0; remaining=GAME_TIME; failHole=null; failReason='';
     updateUI();
   }
@@ -424,6 +427,7 @@
   const cam=unit([.25,.57,1]),right=unit(cross([0,1,0],cam)),up=cross(cam,right),light=unit([-.65,.95,.8]);
   function rotate(v){
     let [x,y,z]=v; y-=.60;
+    const cp=Math.cos(pitch),sp=Math.sin(pitch); [y,z]=[y*cp-z*sp,y*sp+z*cp];
     if(flipped){y=-y;z=-z;}
     const c=Math.cos(yaw),s=Math.sin(yaw);
     return [x*c+z*s,y,-x*s+z*c];
@@ -486,13 +490,21 @@
       path(context,f.p,rect.w,rect.h,rect.x,rect.y);context.fillStyle=`rgb(${rgb.join(',')})`;context.fill();context.strokeStyle=context.fillStyle;context.lineWidth=.55;context.stroke();
     }
   }
+  function setRotationMode(on){
+    rotationMode=on; rotationPointer=null; rotationLast=null; clearStroke(); turnDir=0;
+    $('rotateMode').setAttribute('aria-pressed',String(on));
+    $('rotateMode').textContent=on?'세탁 모드로':'회전 모드';
+  }
+  $('rotateMode').addEventListener('click',()=>{if(active)setRotationMode(!rotationMode);});
   function beginTurn(dir){if(!active)return;clearStroke();turnDir=dir;}
   function stopTurn(){turnDir=0;}
-  function flipShoe(){if(!active)return;clearStroke();turnDir=0;flipped=!flipped;rotationDirty=true;rebuildProjection();}
+  function flipShoe(){if(!active)return;clearStroke();turnDir=0;flipped=!flipped;rotationDirty=true;}
   for(const [id,dir] of [['turnLeft',-1],['turnRight',1]]){
-    const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);beginTurn(dir);});
-    for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,stopTurn);
-    b.addEventListener('click',e=>{if(e.detail===0&&active){clearStroke();yaw+=dir*Math.PI/6;rotationDirty=true;}});
+    const b=$(id);let pressedAt=null;
+    b.addEventListener('pointerdown',e=>{if(!active)return;e.preventDefault();pressedAt=performance.now();b.setPointerCapture(e.pointerId);beginTurn(dir);});
+    b.addEventListener('pointerup',()=>{if(active&&pressedAt!==null&&performance.now()-pressedAt<220){yaw+=dir*Math.PI/4;rotationDirty=true;}pressedAt=null;stopTurn();});
+    for(const event of ['pointercancel','lostpointercapture'])b.addEventListener(event,()=>{pressedAt=null;stopTurn();});
+    b.addEventListener('click',e=>{if(e.detail===0&&active){clearStroke();yaw+=dir*Math.PI/4;rotationDirty=true;}});
   }
   $('flip').addEventListener('click',flipShoe);
   window.addEventListener('keydown',e=>{if(e.code==='KeyQ'||e.code==='KeyE'){e.preventDefault();if(!e.repeat)beginTurn(e.code==='KeyQ'?-1:1);}if(e.code==='KeyF'&&!e.repeat)flipShoe();});
@@ -580,11 +592,20 @@
   $('startBtn').addEventListener('click', startGame);
   $('againBtn').addEventListener('click', restartGame);
   window.addEventListener('resize', setCanvasSize);
-  canvas.addEventListener('pointerdown', pointerStart, { passive:false });
-  canvas.addEventListener('pointermove', pointerMove, { passive:false });
-  canvas.addEventListener('pointerup', pointerEnd, { passive:false });
-  canvas.addEventListener('pointercancel', pointerEnd, { passive:false });
-  canvas.addEventListener('lostpointercapture', pointerEnd);
+  canvas.addEventListener('pointerdown', e=>{
+    if(!rotationMode){pointerStart(e);return;}
+    if(!active||rotationPointer!==null)return;
+    rotationPointer=e.pointerId;rotationLast={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);e.preventDefault();
+  }, {passive:false});
+  canvas.addEventListener('pointermove', e=>{
+    if(!rotationMode){pointerMove(e);return;}
+    if(!active||rotationPointer!==e.pointerId||!rotationLast)return;
+    const scale=Math.max(100,shoeRect.w);
+    yaw+=(e.clientX-rotationLast.x)*Math.PI*2/scale;
+    pitch+=(e.clientY-rotationLast.y)*Math.PI*2/scale;
+    rotationLast={x:e.clientX,y:e.clientY};rotationDirty=true;e.preventDefault();
+  }, {passive:false});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(event,e=>{if(rotationPointer===e.pointerId){rotationPointer=null;rotationLast=null;}pointerEnd(e);});
   canvas.addEventListener('pointerleave', e => { if (!pointerDown) brushUV = null; }, { passive:true });
 
   setCanvasSize();
