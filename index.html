@@ -245,7 +245,7 @@
     cleanPct=100*(1-surface.reduce((sum,c)=>sum+c.area*c.dirt,0)/totalArea);
     cleanPct=Math.max(0,Math.min(100,cleanPct));
     updateUI();
-    if(cleanPct>=96 && sideCoverage())finish(true,'clean');
+    if(cleanPct>=85 && sideCoverage())finish(true,'clean');
   }
   function sideCoverage(){
     // Both lateral surfaces and the outsole must receive meaningful cleaning.
@@ -580,7 +580,7 @@
       }
       updateUI();
       if (remaining <= 0) {
-        finish(cleanPct >= 90 && sideCoverage(), 'time');
+        finish(cleanPct >= 70 && sideCoverage(), 'time');
       }
     }
 
