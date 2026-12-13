@@ -280,6 +280,23 @@
   }
 
   function insideShoeUV(u, v) {
+    function sampleShoeContact(u1, v1, u2, v2) {
+  const travel = Math.hypot(u2 - u1, (v2 - v1) * shoeRect.h / shoeRect.w);
+  const steps = Math.max(4, Math.ceil(travel / 0.01));
+  let lastHit = null;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = u1 + (u2 - u1) * t;
+    const v = v1 + (v2 - v1) * t;
+
+    if (insideShoeUV(u, v)) {
+      lastHit = { u, v };
+    }
+  }
+
+  return lastHit;
+}
     const sx = u * dirtCanvas.width;
     const sy = v * dirtCanvas.height;
     if (sx < 0 || sy < 0 || sx >= dirtCanvas.width || sy >= dirtCanvas.height) return false;
