@@ -129,7 +129,7 @@
   const endOverlay = $('end');
   const DPR_CAP = 2;
   const GAME_TIME = 30;
-  const SPEED_LIMIT = 6.0; // normalized velocity limit
+  const SPEED_LIMIT = 5.7; // normalized velocity limit
   const WARNING_RATIO = 0.8;
   const SCRUB_RADIUS = 0.061;
   const CLEANING_RATE = 5.4;
@@ -366,7 +366,7 @@
     if (success) {
       $('endMessage').innerHTML = '와, 이 정도면 새 신발이네요.<br>고객님이 아주 만족하실지는 모르겠습니다.';
     } else if (reason === 'speed') {
-      $('endMessage').innerHTML = '축하합니다. 암벽화에 통기구를 뚫었습니다.<br>이제 발가락이 보이겠네요.<br><b>세탁비 대신 신발값을 물어주세요.</b>';
+     $('endMessage').innerHTML = '축하합니다. 암벽화에 통기구를 뚫었습니다.<br>이제 발가락이 보이겠네요.';
     } else {
       $('endMessage').innerHTML = '고객님이 맡긴 때를 정성껏 보존했습니다.<br>세탁은 다음에 하실 건가요?';
     }
