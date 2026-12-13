@@ -79,6 +79,10 @@
     .panel h1{font-size:26px}
     .panel p{font-size:12px;margin:6px 0 10px}
   }
+  .rotateControls{display:flex;gap:7px;align-items:center;justify-content:center;pointer-events:auto;margin:0 auto 8px;width:max-content;max-width:100%}
+  .rotateControls button{padding:6px 12px;min-height:44px;font-size:13px;touch-action:none}
+  .rotateControls span{font-size:12px;font-weight:900;min-width:42px;text-align:center}
+  .bottomWrap{display:flex;flex-direction:column}
 </style>
 </head>
 <body>
@@ -94,14 +98,15 @@
       <div class="meter"><small>세탁 등급</small><strong id="grade">때탐 100%</strong></div>
     </div>
   </div>
-  <div class="bottom">
-    <div class="instruction"><b>손가락 또는 마우스로 박박 문지르세요.</b><br>너무 빠르게 문지르면 특정 속도를 넘는 순간 암벽화에 구멍이 납니다.<br><span style="color:#66715e">팁: 한 곳만 긁지 말고 골고루 닦으세요.</span></div>
+  <div class="bottomWrap"><div class="rotateControls" aria-label="암벽화 회전">
+<button id="turnLeft" aria-label="왼쪽 회전">↶ 왼쪽</button><span id="angle">0°</span><button id="turnRight" aria-label="오른쪽 회전">오른쪽 ↷</button><button id="flip" aria-label="밑창 보기">뒤집기</button></div><div class="bottom">
+    <div class="instruction"><b>손가락 또는 마우스로 박박 문지르세요.</b><br>너무 빠르게 문지르면 특정 속도를 넘는 순간 암벽화에 구멍이 납니다.<br><span style="color:#66715e">팁: Q/E 또는 회전 버튼으로 반대쪽도 닦으세요.</span></div>
     <div class="bars">
       <div><div class="barlabel"><span>깨끗함</span><span id="cleanText">0%</span></div><div class="track"><div class="fill" id="cleanFill"></div></div></div>
       <div><div class="barlabel"><span>문지르는 속도</span><span id="speedText">0%</span></div><div class="track"><div class="fill" id="speedFill"></div></div></div>
     </div>
   </div>
-</div>
+</div></div>
 <div class="overlay" id="start">
   <div class="panel">
     <h1>암벽화 세탁소</h1>
@@ -129,10 +134,10 @@
   const endOverlay = $('end');
   const DPR_CAP = 2;
   const GAME_TIME = 30;
-  const SPEED_LIMIT = 6.0; // normalized velocity limit
+  const SPEED_LIMIT = 5.0; // normalized velocity limit
   const WARNING_RATIO = 0.8;
   const SCRUB_RADIUS = 0.061;
-  const CLEANING_RATE = 4.2;
+  const CLEANING_RATE = 7.0; // adjusted for all surfaces
   const foamDots = Array.from({length: 14}, (_, i) => ({a:i/14*Math.PI*2, r:0.35 + (i % 3)*0.16}));
 
   let dpr = 1;
@@ -147,33 +152,16 @@
   let lastPoint = null;
   let pointerDown = false;
   let pointerId=null, samples=[], fastFor=0, traveled=0;
-  let shoeMaskPixels;
   const SPEED_WINDOW = 120; // ms
   const SPEED_GRACE = 0.10; // seconds of sustained overspeed
   const MIN_SPEED_TIME = 0.045;
-  let pointerCanvas = null;
   let brushUV = null;
   let failHole = null;
   let failReason = '';
-  let shoeCells = [];
-  let cleanScoreMax = 0;
-  let dirtCanvas = document.createElement('canvas');
-  let dirtCtx = dirtCanvas.getContext('2d', { willReadFrequently: true });
-  let maskCanvas = document.createElement('canvas');
-  let maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
-  let dirtDirty = true;
-  const dirtBase=document.createElement('canvas'), dirtBaseCtx=dirtBase.getContext('2d');
-  const wearMask=document.createElement('canvas'), wearCtx=wearMask.getContext('2d');
   let brushAngle=-0.3;
-  function redrawDirt(){
-    const n=dirtCanvas.width;
-    wearCtx.clearRect(0,0,n,n);
-    for(const c of shoeCells){wearCtx.fillStyle=`rgba(0,0,0,${c.dirt})`;wearCtx.fillRect(c.x-4.5,c.y-4.5,9,9);}
-    dirtCtx.clearRect(0,0,n,n);dirtCtx.drawImage(dirtBase,0,0);
-    dirtCtx.globalCompositeOperation='destination-in';dirtCtx.drawImage(wearMask,0,0);dirtCtx.globalCompositeOperation='source-over';
-  }
-  const shoeBase = { x:0.15, y:0.18, w:0.72, h:0.45 };
-
+  let yaw=0, flipped=false, turnDir=0, rotationDirty=true;
+  let surface=[], projected=[], visible=[], totalArea=0;
+  function redrawDirt(){ /* Dirt is stored directly on each mesh patch. */ }
   function setCanvasSize() {
     dpr = Math.min(window.devicePixelRatio || 1, DPR_CAP);
     view.w = window.innerWidth;
@@ -183,7 +171,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const topRect = document.querySelector('.top').getBoundingClientRect();
-    const bottomRect = document.querySelector('.bottom').getBoundingClientRect();
+    const bottomRect = document.querySelector('.bottomWrap').getBoundingClientRect();
     const topGap = Math.ceil(topRect.bottom + 8);
     const bottomGap = Math.ceil(view.h - bottomRect.top + 8);
     stageRect = {
@@ -201,69 +189,18 @@
     shoeRect.x = (view.w - shoeRect.w) / 2;
     shoeRect.y = stageRect.y + (stageRect.h - shoeRect.h) / 2;
 
-    if(maskCanvas.width===720 && shoeCells.length){lastPoint=null; samples=[]; fastFor=0; traveled=0; pointerDown=false; pointerId=null; return;}
-    const texSize = 720;
-    dirtCanvas.width = dirtCanvas.height = texSize;
-    maskCanvas.width = maskCanvas.height = texSize;
-    buildShoeMask();
-    resetDirt();
+    rotationDirty=true;
+    clearStroke();
   }
-
-  function buildShoeMask() {
-    const s = maskCanvas.width;
-    maskCtx.clearRect(0,0,s,s);
-    drawShoe(maskCtx, { x:0, y:0, w:s, h:s }, { maskOnly: true, dirtAlpha: 0, highlight: false });
-
-    const data = maskCtx.getImageData(0,0,s,s).data;
-    shoeMaskPixels = data;
-    shoeCells = [];
-    cleanScoreMax = 0;
-    for (let y=6; y<s; y+=9) {
-      for (let x=6; x<s; x+=9) {
-        const idx = (y*s + x) * 4 + 3;
-        if (data[idx] > 12) {
-          const relX = x/s;
-          const relY = y/s;
-          // Slightly different weights so center panels count more.
-          const w = 0.65 + Math.max(0, 0.55 - Math.abs(relX-0.48)) * 0.7 + Math.max(0, 0.45 - Math.abs(relY-0.45)) * 0.4;
-          shoeCells.push({ x, y, w, dirt: 1 });
-          cleanScoreMax += w;
-        }
-      }
-    }
+  function clearStroke(){
+    pointerDown=false; pointerId=null; lastPoint=null; samples=[]; fastFor=0; traveled=0; speedNorm=0; brushUV=null;
   }
-
-  function resetDirt() {
-    const s = dirtCanvas.width;
-    dirtCtx.clearRect(0,0,s,s);
-    for (const c of shoeCells) c.dirt = 1;
-    dirtCtx.fillStyle = 'rgba(105,87,65,0.30)';
-    dirtCtx.fillRect(0,0,s,s);
-    dirtCtx.fillStyle = 'rgba(90,70,48,0.32)';
-    for (let i=0; i<900; i++) {
-      const x = Math.random() * s;
-      const y = Math.random() * s;
-      const r = 8 + Math.random() * 18;
-      dirtCtx.beginPath();
-      dirtCtx.arc(x,y,r,0,Math.PI*2);
-      dirtCtx.fill();
-    }
-    dirtCtx.globalCompositeOperation = 'destination-in';
-    dirtCtx.drawImage(maskCanvas, 0, 0);
-    dirtCtx.globalCompositeOperation = 'source-over';
-    dirtBase.width=dirtBase.height=wearMask.width=wearMask.height=s;
-    dirtBaseCtx.drawImage(dirtCanvas,0,0);
-    cleanPct = 0;
-    speedNorm = 0;
-    remaining = GAME_TIME;
-    lastPoint = null;
-    brushUV = null;
-    failHole = null;
-    failReason = '';
-    dirtDirty = true;
+  function resetDirt(){
+    for(const c of surface)c.dirt=1;
+    yaw=0; flipped=false; turnDir=0; rotationDirty=true;
+    clearStroke(); cleanPct=0; remaining=GAME_TIME; failHole=null; failReason='';
     updateUI();
   }
-
   function updateUI() {
     $('time').textContent = remaining.toFixed(1) + '초';
     $('grade').textContent = '때탐 ' + Math.round(100 - cleanPct) + '%';
@@ -284,44 +221,40 @@
     return { u, v, px, py };
   }
 
-  function insideShoeUV(u, v) {
-    const sx = u * dirtCanvas.width;
-    const sy = v * dirtCanvas.height;
-    if (sx < 0 || sy < 0 || sx >= dirtCanvas.width || sy >= dirtCanvas.height) return false;
-    const alpha = shoeMaskPixels[(Math.floor(sy)*dirtCanvas.width+Math.floor(sx))*4+3];
-    return alpha > 8;
+  function insideShoeUV(u,v){
+    if(u<0||v<0||u>=1||v>=1)return false;
+    return !!pick(u,v);
   }
-
-  function scrubAt(u, v, dt, du, dv) {
-    const dist = Math.hypot(du, dv);
-    const tex = dirtCanvas.width;
-    const tx = u * tex;
-    const ty = v * tex;
-    const rr = SCRUB_RADIUS * tex;
-    const distance = Math.hypot(du,dv*shoeRect.h/shoeRect.w);
-    // Integrate cleaning by travelled distance, independent of input event frequency.
-    const steps = Math.max(1, Math.ceil(distance / 0.012));
-    const stepDist = distance / steps;
-    let dirtySum = 0;
-    for (const c of shoeCells) {
-      if(c.dirt>0) for(let i=1;i<=steps;i++) {
-        const px=(u-du+du*i/steps)*tex, py=(v-dv+dv*i/steps)*tex;
-        const d=Math.hypot(c.x-px,c.y-py);
-        if(d<rr)c.dirt=Math.max(0,c.dirt-(1-d/rr)*stepDist*CLEANING_RATE);
+  function scrubAt(u,v,dt,du,dv){
+    const distance=Math.hypot(du,dv*shoeRect.h/shoeRect.w);
+    const steps=Math.max(1,Math.ceil(distance/.018));
+    const stepDist=distance/steps;
+    for(let i=1;i<=steps;i++){
+      const x=u-du+du*i/steps,y=v-dv+dv*i/steps;
+      for(const f of visible){
+        const dx=f.cx-x,dy=(f.cy-y)*shoeRect.h/shoeRect.w;
+        const d=Math.hypot(dx,dy);
+        if(d<SCRUB_RADIUS && f.cell.dirt>0){
+          f.cell.dirt=Math.max(0,f.cell.dirt-(1-d/SCRUB_RADIUS)*stepDist*CLEANING_RATE);
+        }
       }
-      dirtySum += c.dirt*c.w;
     }
-    brushUV = {u,v};
-    dirtDirty = true;
-    redrawDirt();
-    cleanPct = Math.max(0, Math.min(100, (1 - dirtySum / cleanScoreMax) * 100));
+    cleanPct=100*(1-surface.reduce((sum,c)=>sum+c.area*c.dirt,0)/totalArea);
+    cleanPct=Math.max(0,Math.min(100,cleanPct));
     updateUI();
-
-    if (cleanPct >= 96) finish(true, 'clean');
+    if(cleanPct>=96 && sideCoverage())finish(true,'clean');
   }
-
+  function sideCoverage(){
+    // Both lateral surfaces and the outsole must receive meaningful cleaning.
+    return ['front','back','sole'].every(zone=>{
+      const cells=surface.filter(c=>c.zone===zone);
+      const area=cells.reduce((a,c)=>a+c.area,0);
+      return !area || cells.reduce((a,c)=>a+c.area*(1-c.dirt),0)/area>=.80;
+    });
+  }
   function pointerStart(e) {
-    if(!active || pointerId!==null || (e.pointerType==='mouse' && e.button!==0)) return;
+    if(rotationDirty)rebuildProjection();
+    if(!active || turnDir || pointerId!==null || (e.pointerType==='mouse' && e.button!==0)) return;
     pointerId=e.pointerId; pointerDown=true; speedNorm=0; fastFor=0; traveled=0; samples=[];
     const uv=canvasToUV(e.clientX,e.clientY); lastPoint={...uv,t:e.timeStamp};
     brushUV={u:uv.u,v:uv.v}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
@@ -336,7 +269,7 @@
     return null;
   }
   function pointerMove(e) {
-    if(!active) return;
+    if(!active || turnDir) return;
     if(!pointerDown) {
       if(e.pointerType==='mouse') {
         const uv=canvasToUV(e.clientX,e.clientY);
@@ -400,7 +333,7 @@
 
   function finish(success, reason) {
     if (!active) return;
-    active = false; pointerDown=false; pointerId=null; brushUV=null;
+    active = false; turnDir=0; pointerDown=false; pointerId=null; brushUV=null;
     $('endTitle').textContent = success ? '세탁 완료!' : reason==='speed'?'암벽화에 구멍이 났습니다!':'시간 초과!';
     if (success) {
       $('endMessage').innerHTML = '와, 이 정도면 새 신발이네요.<br>고객님이 아주 만족하실지는 모르겠습니다.';
@@ -489,20 +422,82 @@
   }
   const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),sub=(a,b)=>a.map((v,i)=>v-b[i]),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const n=Math.hypot(...a)||1;return a.map(v=>v/n);};
   const cam=unit([.25,.57,1]),right=unit(cross([0,1,0],cam)),up=cross(cam,right),light=unit([-.65,.95,.8]);
-  function project(v){const p=sub(v,[0,.60,0]),depth=dot(p,cam),f=7/(7-depth);return [dot(p,right)*f,-dot(p,up)*f,depth];}
-  const projected=meshFaces.map(face=>{
-    const p=face.v.map(project),normal=unit(cross(sub(face.v[1],face.v[0]),sub(face.v[2],face.v[0])));
-    // Orient normals toward the visible side for double-sided fabric surfaces.
-    const n=dot(normal,cam)<0?normal.map(v=>-v):normal;
-    const shade=.65+.35*Math.max(0,dot(n,light));
-    const rgb=face.color.slice(1).match(/../g).map(v=>Math.round(parseInt(v,16)*shade));
-    return {p,depth:p.reduce((s,v)=>s+v[2],0)/3,color:`rgb(${rgb.join(',')})`};
-  }).sort((a,b)=>a.depth-b.depth);
-  const coords=projected.flatMap(f=>f.p), minX=Math.min(...coords.map(p=>p[0])),maxX=Math.max(...coords.map(p=>p[0])),minY=Math.min(...coords.map(p=>p[1])),maxY=Math.max(...coords.map(p=>p[1]));
-  function drawShoe(context,rect,opts={}){
-    const {x,y,w,h}=rect;
-    for(const f of projected){context.beginPath();f.p.forEach((p,i)=>{const X=x+w*(.035+.93*(p[0]-minX)/(maxX-minX)),Y=y+h*(.035+.91*(p[1]-minY)/(maxY-minY));if(i)context.lineTo(X,Y);else context.moveTo(X,Y);});context.closePath();context.fillStyle=opts.maskOnly?'#000':f.color;context.fill();context.strokeStyle=context.fillStyle;context.lineWidth=.65;context.stroke();}
+  function rotate(v){
+    let [x,y,z]=v; y-=.60;
+    if(flipped){y=-y;z=-z;}
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    return [x*c+z*s,y,-x*s+z*c];
   }
+  function project(v){const p=rotate(v),depth=dot(p,cam),f=7/(7-depth);return [dot(p,right)*f,-dot(p,up)*f,depth];}
+  // Split the original mesh into small surface patches. Each patch retains its dirt in 3D.
+  function mix(a,b,c,i,j,n){return a.map((x,k)=>x+(b[k]-x)*i/n+(c[k]-x)*j/n);}
+  function patch(v,color){
+    const area=Math.hypot(...cross(sub(v[1],v[0]),sub(v[2],v[0])))/2;
+    if(area<1e-8)return;
+    const center=v[0].map((_,i)=>(v[0][i]+v[1][i]+v[2][i])/3);
+    const zone=center[1]<.1?'sole':center[2]>=0?'front':'back';
+    surface.push({v,color,area,dirt:1,zone});totalArea+=area;
+  }
+  for(const face of meshFaces){
+    const [a,b,c]=face.v,n=3;
+    for(let i=0;i<n;i++)for(let j=0;j<n-i;j++){
+      const A=mix(a,b,c,i,j,n),B=mix(a,b,c,i+1,j,n),C=mix(a,b,c,i,j+1,n);
+      patch([A,B,C],face.color);
+      if(i+j<n-1)patch([B,mix(a,b,c,i+1,j+1,n),C],face.color);
+    }
+  }
+  // Fixed projection scale across angles, avoiding stretching when viewed end-on.
+  const original=meshFaces.flatMap(f=>f.v.map(project));
+  const minX=Math.min(...original.map(p=>p[0])),maxX=Math.max(...original.map(p=>p[0]));
+  const minY=Math.min(...original.map(p=>p[1])),maxY=Math.max(...original.map(p=>p[1]));
+  const centerX=(minX+maxX)/2, centerY=(minY+maxY)/2;
+  const scaleX=.86/(maxX-minX),scaleY=.80/(maxY-minY);
+  const hitCanvas=document.createElement('canvas');hitCanvas.width=hitCanvas.height=360;
+  const hitCtx=hitCanvas.getContext('2d',{willReadFrequently:true});let hitPixels;
+  function path(context,p,w,h,x=0,y=0){context.beginPath();p.forEach((v,i)=>i?context.lineTo(x+v[0]*w,y+v[1]*h):context.moveTo(x+v[0]*w,y+v[1]*h));context.closePath();}
+  function rebuildProjection(){
+    projected=surface.map((cell,id)=>{
+      const p=cell.v.map(project).map(v=>[.5+(v[0]-centerX)*scaleX,.5+(v[1]-centerY)*scaleY,v[2]]);
+      const vv=cell.v.map(rotate),normal=unit(cross(sub(vv[1],vv[0]),sub(vv[2],vv[0])));
+      const n=dot(normal,cam)<0?normal.map(v=>-v):normal;
+      const shade=.65+.35*Math.max(0,dot(n,light));
+      const rgb=cell.color.slice(1).match(/../g).map(v=>Math.round(parseInt(v,16)*shade));
+      return {cell,id,p,depth:p.reduce((a,v)=>a+v[2],0)/3,cx:p.reduce((a,v)=>a+v[0],0)/3,cy:p.reduce((a,v)=>a+v[1],0)/3,rgb};
+    }).sort((a,b)=>a.depth-b.depth);
+    const n=hitCanvas.width;hitCtx.clearRect(0,0,n,n);
+    for(const f of projected){const id=f.id+1;path(hitCtx,f.p,n,n);hitCtx.fillStyle=`rgb(${id&255},${(id>>8)&255},${(id>>16)&255})`;hitCtx.fill();}
+    hitPixels=hitCtx.getImageData(0,0,n,n).data;
+    visible=projected.filter(f=>pick(f.cx,f.cy)===f.cell);
+    rotationDirty=false;
+    $('angle').textContent=((Math.round(yaw*180/Math.PI)%360+360)%360)+'°';
+  }
+  function pick(u,v){
+    if(!hitPixels||u<0||v<0||u>=1||v>=1)return null;
+    const n=hitCanvas.width,i=(Math.floor(v*n)*n+Math.floor(u*n))*4;
+    if(hitPixels[i+3]<220)return null;
+    const id=hitPixels[i]+256*hitPixels[i+1]+65536*hitPixels[i+2];
+    return surface[id-1]||null;
+  }
+  function drawShoe(context,rect){
+    if(rotationDirty)rebuildProjection();
+    for(const f of projected){
+      const d=f.cell.dirt*.65, brown=[105,83,57];
+      const rgb=f.rgb.map((v,i)=>Math.round(v*(1-d)+brown[i]*d));
+      path(context,f.p,rect.w,rect.h,rect.x,rect.y);context.fillStyle=`rgb(${rgb.join(',')})`;context.fill();context.strokeStyle=context.fillStyle;context.lineWidth=.55;context.stroke();
+    }
+  }
+  function beginTurn(dir){if(!active)return;clearStroke();turnDir=dir;}
+  function stopTurn(){turnDir=0;}
+  function flipShoe(){if(!active)return;clearStroke();turnDir=0;flipped=!flipped;rotationDirty=true;rebuildProjection();}
+  for(const [id,dir] of [['turnLeft',-1],['turnRight',1]]){
+    const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);beginTurn(dir);});
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,stopTurn);
+    b.addEventListener('click',e=>{if(e.detail===0&&active){clearStroke();yaw+=dir*Math.PI/6;rotationDirty=true;}});
+  }
+  $('flip').addEventListener('click',flipShoe);
+  window.addEventListener('keydown',e=>{if(e.code==='KeyQ'||e.code==='KeyE'){e.preventDefault();if(!e.repeat)beginTurn(e.code==='KeyQ'?-1:1);}if(e.code==='KeyF'&&!e.repeat)flipShoe();});
+  window.addEventListener('keyup',e=>{if(e.code==='KeyQ'||e.code==='KeyE')stopTurn();});
+  window.addEventListener('blur',()=>{stopTurn();clearStroke();});
 
   function drawSuds(){
     if(!brushUV)return;
@@ -556,7 +551,7 @@
     ctx.restore();
 
     drawShoe(ctx, shoeRect, { maskOnly: false, showHole: false });
-    ctx.drawImage(dirtCanvas, shoeRect.x, shoeRect.y, shoeRect.w, shoeRect.h);
+
     if (brushUV && active) drawSuds();
   }
 
@@ -566,13 +561,14 @@
     lastFrame = ts;
 
     if (active) {
+      if(turnDir){yaw+=turnDir*Math.min(dt,.05)*2.8;rotationDirty=true;}
       remaining = Math.max(0, remaining - dt);
       if (!pointerDown || (lastPoint && performance.now()-lastPoint.t>160)) {
         speedNorm *= Math.max(0, 1 - dt * 8); fastFor=0;
       }
       updateUI();
       if (remaining <= 0) {
-        finish(cleanPct >= 90, 'time');
+        finish(cleanPct >= 90 && sideCoverage(), 'time');
       }
     }
 
@@ -592,6 +588,7 @@
   canvas.addEventListener('pointerleave', e => { if (!pointerDown) brushUV = null; }, { passive:true });
 
   setCanvasSize();
+  resetDirt();
   updateUI();
   requestAnimationFrame(loop);
 })();
