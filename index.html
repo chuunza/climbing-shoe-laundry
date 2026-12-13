@@ -129,7 +129,7 @@
   const endOverlay = $('end');
   const DPR_CAP = 2;
   const GAME_TIME = 30;
-  const SPEED_LIMIT = 5;
+  const SPEED_LIMIT = 5.0; // normalized velocity limit
   const WARNING_RATIO = 0.8;
   const SCRUB_RADIUS = 0.061;
   const CLEANING_RATE = 4.2;
@@ -147,6 +147,10 @@
   let lastPoint = null;
   let pointerDown = false;
   let pointerId=null, samples=[], fastFor=0, traveled=0;
+  let shoeMaskPixels;
+  const SPEED_WINDOW = 120; // ms
+  const SPEED_GRACE = 0.10; // seconds of sustained overspeed
+  const MIN_SPEED_TIME = 0.045;
   let pointerCanvas = null;
   let brushUV = null;
   let failHole = null;
@@ -211,6 +215,7 @@
     drawShoe(maskCtx, { x:0, y:0, w:s, h:s }, { maskOnly: true, dirtAlpha: 0, highlight: false });
 
     const data = maskCtx.getImageData(0,0,s,s).data;
+    shoeMaskPixels = data;
     shoeCells = [];
     cleanScoreMax = 0;
     for (let y=6; y<s; y+=9) {
@@ -235,7 +240,7 @@
     dirtCtx.fillStyle = 'rgba(105,87,65,0.30)';
     dirtCtx.fillRect(0,0,s,s);
     dirtCtx.fillStyle = 'rgba(90,70,48,0.32)';
-    for (let i=0; i<660; i++) {
+    for (let i=0; i<900; i++) {
       const x = Math.random() * s;
       const y = Math.random() * s;
       const r = 8 + Math.random() * 18;
@@ -265,7 +270,7 @@
     $('cleanText').textContent = Math.round(cleanPct) + '%';
     $('cleanFill').style.width = cleanPct + '%';
     const speedPct = Math.max(0, Math.min(100, Math.round(speedNorm / SPEED_LIMIT * 100)));
-    $('speedText').textContent = speedPct + '%';
+    $('speedText').textContent = Math.max(0, Math.round(speedNorm / SPEED_LIMIT * 100)) + '%';
     $('speedFill').style.width = speedPct + '%';
     document.body.classList.toggle('danger', speedNorm >= SPEED_LIMIT * WARNING_RATIO);
   }
@@ -279,39 +284,15 @@
     return { u, v, px, py };
   }
 
-  
-function insideShoeUV(u, v) {
-  const sx = u * dirtCanvas.width;
-  const sy = v * dirtCanvas.height;
-
-  if (sx < 0 || sy < 0 ||
-      sx >= dirtCanvas.width ||
-      sy >= dirtCanvas.height) return false;
-
-  return maskCtx.getImageData(
-    Math.floor(sx), Math.floor(sy), 1, 1
-  ).data[3] > 8;
-}
-
-function sampleShoeContact(u1, v1, u2, v2) {
-  const travel = Math.hypot(
-    u2 - u1,
-    (v2 - v1) * shoeRect.h / shoeRect.w
-  );
-
-  const steps = Math.max(4, Math.ceil(travel / 0.015));
-
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    const u = u1 + (u2 - u1) * t;
-    const v = v1 + (v2 - v1) * t;
-
-    if (insideShoeUV(u, v)) return true;
+  function insideShoeUV(u, v) {
+    const sx = u * dirtCanvas.width;
+    const sy = v * dirtCanvas.height;
+    if (sx < 0 || sy < 0 || sx >= dirtCanvas.width || sy >= dirtCanvas.height) return false;
+    const alpha = shoeMaskPixels[(Math.floor(sy)*dirtCanvas.width+Math.floor(sx))*4+3];
+    return alpha > 8;
   }
 
-  return false;
-}
-function scrubAt(u, v, dt, du, dv) {
+  function scrubAt(u, v, dt, du, dv) {
     const dist = Math.hypot(du, dv);
     const tex = dirtCanvas.width;
     const tx = u * tex;
@@ -336,12 +317,7 @@ function scrubAt(u, v, dt, du, dv) {
     cleanPct = Math.max(0, Math.min(100, (1 - dirtySum / cleanScoreMax) * 100));
     updateUI();
 
-    if (fastFor >= 0.18 && traveled > 0.35) {
-      failHole = { u, v };
-      finish(false, 'speed');
-    } else if (cleanPct >= 96) {
-      finish(true, 'clean');
-    }
+    if (cleanPct >= 96) finish(true, 'clean');
   }
 
   function pointerStart(e) {
@@ -350,91 +326,68 @@ function scrubAt(u, v, dt, du, dv) {
     const uv=canvasToUV(e.clientX,e.clientY); lastPoint={...uv,t:e.timeStamp};
     brushUV={u:uv.u,v:uv.v}; canvas.setPointerCapture(e.pointerId); e.preventDefault();
   }
-  
-function pointerMove(e) {
-  if (!active) return;
-
-  if (!pointerDown) {
-    if (e.pointerType === 'mouse') {
-      const uv = canvasToUV(e.clientX, e.clientY);
-      brushUV = { u: uv.u, v: uv.v };
+  // Check the entire stroke, including when both endpoints are outside.
+  function sampleShoeContact(u1,v1,u2,v2) {
+    const n = Math.max(1, Math.ceil(Math.hypot(u2-u1,v2-v1)*180));
+    for(let i=0;i<=n;i++) {
+      const t=i/n, u=u1+(u2-u1)*t, v=v1+(v2-v1)*t;
+      if(insideShoeUV(u,v)) return {u,v};
     }
-    return;
+    return null;
   }
-
-  if (pointerId !== e.pointerId || !lastPoint) return;
-
-  const uv = canvasToUV(e.clientX, e.clientY);
-  const now = e.timeStamp;
-  const dt = (now - lastPoint.t) / 1000;
-
-  if (dt <= 0) return;
-
-  const du = uv.u - lastPoint.u;
-  const dv = uv.v - lastPoint.v;
-
-  const dist = Math.hypot(
-    du, dv * shoeRect.h / shoeRect.w
-  );
-
-  brushUV = { u: uv.u, v: uv.v };
-
-  if (dist > 0.004) {
-    let target = Math.atan2(
-      dv * shoeRect.h, du * shoeRect.w
-    );
-
-    while (target - brushAngle > Math.PI / 2)
-      target -= Math.PI;
-
-    while (target - brushAngle < -Math.PI / 2)
-      target += Math.PI;
-
-    brushAngle += (target - brushAngle) * 0.18;
+  function pointerMove(e) {
+    if(!active) return;
+    if(!pointerDown) {
+      if(e.pointerType==='mouse') {
+        const uv=canvasToUV(e.clientX,e.clientY);
+        brushUV=insideShoeUV(uv.u,uv.v)?{u:uv.u,v:uv.v}:null;
+      }
+      return;
+    }
+    if(pointerId!==e.pointerId || !lastPoint) return;
+    // Coalesced events preserve rapid changes of direction on touch and mouse.
+    const events=e.getCoalescedEvents?.() || [];
+    const points=events.length?events:[e];
+    const start=lastPoint;
+    let contact=null, segments=[];
+    for(const point of points) {
+      const uv=canvasToUV(point.clientX,point.clientY), now=point.timeStamp;
+      const dt=(now-lastPoint.t)/1000;
+      if(dt<=0) continue;
+      const prev=lastPoint;
+      const du=uv.u-prev.u,dv=uv.v-prev.v;
+      const dist=Math.hypot(du,dv*shoeRect.h/shoeRect.w);
+      lastPoint={...uv,t:now};
+      brushUV={u:uv.u,v:uv.v};
+      if(dt>.25) {samples=[];fastFor=0;traveled=0;speedNorm=0;}
+      // Accumulate every movement regardless of whether it touches the shoe.
+      traveled+=dist;
+      samples.push({t:now,d:dist,dt});
+      while(samples.length>1 && samples[0].t<=now-SPEED_WINDOW) samples.shift();
+      let elapsed=0, distance=0;
+      for(const sample of samples) {
+        const seconds=Math.min(sample.dt,Math.max(0,(sample.t-(now-SPEED_WINDOW))/1000));
+        elapsed+=seconds; distance+=sample.d*seconds/sample.dt;
+      }
+      speedNorm=elapsed>=MIN_SPEED_TIME?distance/elapsed:0;
+      fastFor=speedNorm>SPEED_LIMIT?fastFor+Math.min(dt,.05):0;
+      const hit=dist>.001?sampleShoeContact(prev.u,prev.v,uv.u,uv.v):null;
+      if(hit) {
+        contact=hit;
+        // Do not count motion in empty space as cleaning or damage.
+        if(fastFor>=SPEED_GRACE && traveled>.35) {
+          failHole=hit; updateUI(); finish(false,'speed'); e.preventDefault(); return;
+        }
+        segments.push({uv,du,dv,dt});
+      }
+    }
+    const du=lastPoint.u-start.u,dv=lastPoint.v-start.v;
+    if(Math.hypot(du,dv)>.004){let target=Math.atan2(dv*shoeRect.h,du*shoeRect.w);while(target-brushAngle>Math.PI/2)target-=Math.PI;while(target-brushAngle< -Math.PI/2)target+=Math.PI;brushAngle+=(target-brushAngle)*.18;}
+    for(const seg of segments) {if(!active)break;scrubAt(seg.uv.u,seg.uv.v,seg.dt,seg.du,seg.dv);}
+    if(active)brushUV={u:lastPoint.u,v:lastPoint.v};
+    updateUI(); e.preventDefault();
   }
-
-  if (dt > 0.25) {
-    samples = [];
-    fastFor = 0;
-    traveled = 0;
-    speedNorm = 0;
-  }
-
-  // 신발 안팎에 관계없이 전체 이동 속도 측정
-  traveled += dist;
-  samples.push({ t: now, d: dist, dt });
-
-  while (samples.length > 1 &&
-         now - samples[0].t > 120) {
-    samples.shift();
-  }
-
-  const elapsed = samples.reduce(
-    (sum, s) => sum + s.dt, 0
-  );
-
-  speedNorm = elapsed >= 0.06
-    ? samples.reduce((sum, s) => sum + s.d, 0) / elapsed
-    : 0;
-
-  fastFor = speedNorm > SPEED_LIMIT
-    ? fastFor + Math.min(dt, 0.06)
-    : 0;
-
-  const hit = sampleShoeContact(
-    lastPoint.u, lastPoint.v, uv.u, uv.v
-  );
-
-  if (hit && dist > 0.001) {
-    scrubAt(uv.u, uv.v, dt, du, dv);
-  }
-
-  lastPoint = { ...uv, t: now };
-
-  updateUI();
-  e.preventDefault();
-}
-function pointerEnd(e) {
+  function pointerEnd(e) {
     if(e.pointerId!==pointerId)return;
     pointerDown=false; pointerId=null; lastPoint=null; samples=[]; fastFor=0; traveled=0; speedNorm=0; brushUV=null; updateUI();
   }
@@ -452,7 +405,7 @@ function pointerEnd(e) {
     if (success) {
       $('endMessage').innerHTML = '와, 이 정도면 새 신발이네요.<br>고객님이 아주 만족하실지는 모르겠습니다.';
     } else if (reason === 'speed') {
-     $('endMessage').innerHTML = '축하합니다. 암벽화에 통기구를 뚫었습니다.<br>이제 발가락이 보이겠네요.';
+      $('endMessage').innerHTML = '축하합니다. 암벽화에 통기구를 뚫었습니다.<br>이제 발가락이 보이겠네요.';
     } else {
       $('endMessage').innerHTML = '고객님이 맡긴 때를 정성껏 보존했습니다.<br>세탁은 다음에 하실 건가요?';
     }
